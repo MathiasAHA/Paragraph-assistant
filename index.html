@@ -1,0 +1,388 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Writing Coach – Standalone</title>
+  <!-- Tailwind Play CDN (ok for prototypes / teaching) -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <style>
+    /* Small aesthetic tweaks */
+    .card { @apply rounded-2xl border border-slate-200 bg-white shadow-sm; }
+  </style>
+</head>
+<body class="min-h-screen bg-gradient-to-b from-slate-50 to-white p-6 md:p-10">
+  <div class="mx-auto max-w-5xl space-y-6">
+    <header class="flex flex-col gap-3 md:flex-row md:items-end md:justify-between">
+      <div>
+        <h1 class="text-3xl font-semibold tracking-tight">Writing Coach</h1>
+        <p class="text-sm text-slate-600">Guiding feedback for grammar, clarity, sentence variety, and structure — without handing over the answers.</p>
+      </div>
+      <div class="flex items-center gap-3">
+        <input id="titleInput" class="w-56 rounded-md border border-slate-300 px-3 py-2 text-sm" value="Untitled draft" />
+        <span class="rounded-md bg-slate-100 px-2 py-1 text-xs">Intensity</span>
+        <input id="intensity" type="range" min="1" max="5" step="1" value="3" class="w-40" />
+      </div>
+    </header>
+
+    <div id="toolbar" class="card p-4 flex flex-col gap-2">
+      <div class="flex flex-wrap items-center gap-4">
+        <label class="text-xs font-medium text-slate-600">Target level</label>
+        <select id="level" class="rounded-md border border-slate-300 px-2 py-1 text-sm">
+          <option value="A2">A2</option>
+          <option value="B1" selected>B1</option>
+          <option value="B2">B2</option>
+        </select>
+        <span class="text-xs text-slate-500">Focus:</span>
+        <label class="flex items-center gap-1 text-xs"><input id="fClarity" type="checkbox" checked class="accent-slate-700">Clarity</label>
+        <label class="flex items-center gap-1 text-xs"><input id="fGrammar" type="checkbox" checked class="accent-slate-700">Grammar</label>
+        <label class="flex items-center gap-1 text-xs"><input id="fStyle" type="checkbox" checked class="accent-slate-700">Style</label>
+        <label class="flex items-center gap-1 text-xs"><input id="fVariety" type="checkbox" checked class="accent-slate-700">Sentence variety</label>
+        <label class="flex items-center gap-1 text-xs"><input id="fStructure" type="checkbox" checked class="accent-slate-700">Structure</label>
+        <label class="flex items-center gap-1 text-xs"><input id="fPunctuation" type="checkbox" class="accent-slate-700">Punctuation</label>
+        <label class="flex items-center gap-1 text-xs"><input id="fReadability" type="checkbox" class="accent-slate-700">Readability</label>
+      </div>
+      <p class="text-xs text-slate-500">Tip: pick 1–2 focuses per draft to avoid overload.</p>
+    </div>
+
+    <div class="grid grid-cols-1 gap-6 md:grid-cols-2">
+      <div class="card">
+        <div class="border-b border-slate-200 p-4">
+          <div class="flex items-center gap-2 text-lg font-semibold">Paste your paragraph</div>
+        </div>
+        <div class="p-4 space-y-3">
+          <textarea id="text" placeholder="Paste a paragraph or short essay here..." class="h-72 w-full resize-none rounded-md border border-slate-300 p-3 text-sm"></textarea>
+          <div id="stats" class="flex flex-wrap items-center gap-2 text-xs text-slate-600"></div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="border-b border-slate-200 p-4">
+          <div class="flex items-center gap-2 text-lg font-semibold">Guidance (suggestive)</div>
+        </div>
+        <div id="notes" class="p-4 space-y-4 text-sm text-slate-700">
+          <p class="text-slate-600">Start typing or paste to see gentle guidance appear here. Notes focus on patterns and possibilities, not corrections.</p>
+        </div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="border-b border-slate-200 p-4">
+        <div class="text-lg font-semibold">Self‑revision prompts</div>
+      </div>
+      <div id="prompts" class="p-4 grid gap-3 md:grid-cols-2 lg:grid-cols-3"></div>
+    </div>
+
+    <div class="card">
+      <div class="border-b border-slate-200 p-4">
+        <div class="text-lg font-semibold">Quick rubric (choose your target)</div>
+      </div>
+      <div id="rubric" class="p-4 grid gap-4 md:grid-cols-2 lg:grid-cols-4"></div>
+    </div>
+
+    <div class="card">
+      <div class="border-b border-slate-200 p-4">
+        <div class="text-lg font-semibold">Revision log</div>
+      </div>
+      <div class="p-4">
+        <div class="flex flex-wrap items-center gap-2">
+          <button id="saveRevision" class="rounded-md border border-slate-300 px-3 py-1 text-sm">Save revision</button>
+          <button id="exportRevisions" class="rounded-md border border-slate-300 px-3 py-1 text-sm">Export JSON</button>
+          <span class="text-xs text-slate-500">Saved locally in your browser.</span>
+        </div>
+        <ul id="revisions" class="mt-3 space-y-2 text-sm text-slate-700"></ul>
+      </div>
+    </div>
+
+    <footer class="pt-2 text-center text-xs text-slate-500">
+      <p>All feedback is suggestive. Use your judgment and your teacher’s goals to decide what to change.</p>
+    </footer>
+  </div>
+
+  <script>
+    // ---------- helpers ----------
+    const strip = (s) => (s || "").replace(/\\s+/g, " ").trim();
+    const words = (s) => (strip(s).toLowerCase().match(/[\\p{L}\\p{M}'’-]+/gu) || []);
+    const sentenceSegments = (t) => {
+      const segs = [];
+      if (!t) return segs;
+      const re = /[^.!?]+[.!?]+|[^.!?]+$/g; // include last run even without punctuation
+      let m;
+      while ((m = re.exec(t)) !== null) {
+        const text = m[0];
+        const start = m.index;
+        const end = start + text.length;
+        const clean = strip(text);
+        if (clean.length) segs.push({ text, start, end, clean });
+      }
+      return segs;
+    };
+    const sentences = (s) => sentenceSegments(s).map((seg) => seg.clean);
+    const paragraphs = (s) => (s ? s.split(/\\n{2,}/).map((p) => strip(p)).filter(Boolean) : []);
+    const average = (arr) => (arr.length ? arr.reduce((a, b) => a + b, 0) / arr.length : 0);
+    const typeTokenRatio = (text) => {
+      const ws = words(text);
+      if (!ws.length) return 0;
+      const uniq = new Set(ws.filter((w) => w.length > 2));
+      return uniq.size / ws.length;
+    };
+
+    const countSyllables = (word) => {
+      const w = word.toLowerCase().replace(/[^a-zåäöæøãáàâéèêíìîóòôõúùûüýÿçñ'-]/g, "");
+      if (!w) return 0;
+      let syl = 0;
+      const matches = w.match(/[aeiouy]+/g);
+      if (matches) syl = matches.length;
+      if (w.endsWith("e")) syl = Math.max(1, syl - 1);
+      return Math.max(1, syl);
+    };
+    const fleschReadingEase = (text) => {
+      const sents = sentences(text); const ws = words(text);
+      const syllables = ws.reduce((acc, w) => acc + countSyllables(w), 0);
+      const S = sents.length || 1; const W = ws.length || 1;
+      return 206.835 - 1.015 * (W / S) - 84.6 * (syllables / W);
+    };
+    const fleschKincaidGrade = (text) => {
+      const sents = sentences(text); const ws = words(text);
+      const syllables = ws.reduce((acc, w) => acc + countSyllables(w), 0);
+      const S = sents.length || 1; const W = ws.length || 1;
+      return 0.39 * (W / S) + 11.8 * (syllables / W) - 15.59;
+    };
+
+    const passiveCandidates = (text) => {
+      const be = /\\b(am|is|are|was|were|be|been|being)\\b/gi;
+      const participle = /\\b\\w{3,}(ed|en|n)\\b/gi;
+      const sents = sentences(text);
+      const hits = [];
+      sents.forEach((s, i) => {
+        const tokens = (s.match(/\\b[\\p{L}\\p{M}'’-]+\\b/gu) || []).map((t) => t.toLowerCase());
+        tokens.forEach((tok, j) => {
+          if (tok.match(be)) {
+            for (let k = j + 1; k < Math.min(tokens.length, j + 7); k++) {
+              if (tokens[k].match(participle)) { hits.push({ index: i, sentence: s }); break; }
+            }
+          }
+        });
+      });
+      const uniq = new Map(); hits.forEach((h) => uniq.set(h.index, h));
+      return Array.from(uniq.values());
+    };
+
+    const overusedWordList = ["very","really","quite","just","that","basically","actually","literally","maybe","perhaps","sort of","kind of"];
+    const nominalizationEndings = ["tion","sion","ment","ance","ence","ity","ness","ship","al","ure"];
+    const findNominalizations = (text) => words(text).filter((w) => nominalizationEndings.some((e) => w.length>4 && w.endsWith(e)));
+    const sentenceStarters = (text) => sentences(text).map((s) => strip(s).split(/\\s+/)[0]?.toLowerCase() || "");
+    const transitionWords = ["however","moreover","therefore","meanwhile","consequently","furthermore","nevertheless","for example","for instance","in addition","on the other hand","in contrast","as a result","thus","hence"];
+    const hasTransitions = (text) => transitionWords.some((tw) => new RegExp(`\\b${tw.replace(/[-/\\\\^$*+?.()|[\\]{}]/g, "\\\\$&")}\\b`, "i").test(text));
+    const detectRepeatedWords = (text) => {
+      const ws = words(text); const counts = new Map();
+      ws.forEach((w) => counts.set(w, (counts.get(w) || 0) + 1));
+      return Array.from(counts.entries()).filter(([w, c]) => c >= 4 && w.length > 2).sort((a, b) => b[1] - a[1]);
+    };
+    const punctuationSpacingIssues = (text) => {
+      const issues = [];
+      if (/\\s+[,.!?;:]/.test(text)) issues.push("There might be extra spaces before punctuation.");
+      if (/[,.!?;:][^\\s\\d)\\]}"'’”]/.test(text)) issues.push("Some punctuation may be missing a following space.");
+      return issues;
+    };
+
+    function buildGuidedFeedback(text, cfg = {}) {
+      const segs = sentenceSegments(text);
+      const sents = segs.map((seg) => seg.clean);
+      const ws = words(text); const para = paragraphs(text);
+      const wCount = ws.length; const sCount = sents.length; const avgLen = average(sents.map((s) => words(s).length));
+      const longThreshold = cfg.longSentenceWords ?? 25;
+      const longSents = sents.map((s,i)=>({s,i,len:words(s).length})).filter((x)=>x.len>=longThreshold);
+      const passive = passiveCandidates(text);
+      const overused = overusedWordList.map((ow)=>({ow,count:(text.toLowerCase().match(new RegExp(`\\b${ow}\\b`,'g'))||[]).length})).filter((x)=>x.count>=3);
+      const adverbsLy = (text.toLowerCase().match(/\\b\\w+ly\\b/g) || []).length;
+      const nominals = findNominalizations(text);
+      const starters = sentenceStarters(text);
+      const starterCounts = starters.reduce((m,st)=>{m[st]=(m[st]||0)+1; return m;},{});
+      const repeatedStarters = Object.entries(starterCounts).filter(([st,n])=>st && n>=3);
+      const repeated = detectRepeatedWords(text);
+      const trans = hasTransitions(text);
+      const fre = fleschReadingEase(text);
+      const fkg = fleschKincaidGrade(text);
+      const ttr = typeTokenRatio(text);
+      const punct = punctuationSpacingIssues(text);
+      const notes = [];
+      if (para.length >= 2 && !trans) notes.push({cat:"Structure", msg:"Between paragraphs, would a linking phrase (e.g., 'however', 'for instance') help your reader follow the shift?"});
+      if (para.length && para.some((p)=>words(p).length<25)) notes.push({cat:"Structure", msg:"One paragraph is quite brief. Could it be combined or developed with a clear topic sentence?"});
+      if (longSents.length) notes.push({cat:"Clarity", msg:`I noticed ${longSents.length} long sentence${longSents.length>1?"s":""} (≈ ${longSents.map((x)=>x.i+1).join(", ")}). Would splitting or trimming qualifiers make the main idea pop?`});
+      if (adverbsLy > Math.max(cfg.adverbBase ?? 4, Math.round(wCount * (cfg.adverbFactor ?? 0.03)))) notes.push({cat:"Clarity", msg:"There are quite a few '-ly' adverbs. Where could strong verbs or precise nouns carry the meaning instead?"});
+      if (nominals.length > Math.max(cfg.nominalBase ?? 5, Math.round(wCount * (cfg.nominalFactor ?? 0.04)))) notes.push({cat:"Clarity", msg:"I see several abstract nouns (e.g., 'decision', 'movement'). Would turning a few into actions (verbs) make the prose more direct?"});
+      if (passive.length) notes.push({cat:"Grammar", msg:`Some sentences may be in passive voice (e.g., #${passive.map((p)=>p.index+1).join(", ")}). Where agency matters, could you try an active alternative?`});
+      if (overused.length) notes.push({cat:"Style", msg:`Words like ${overused.map((o)=>'\\''+o.ow+'\\'').join(", ")} appear often. Would a quick scan for redundancies help tighten the draft?`});
+      if (repeated.length) { const tops = repeated.slice(0,3).map(([w,c])=>`'${w}' ×${c}`).join(", "); notes.push({cat:"Style", msg:`A few words repeat frequently (${tops}). Could synonyms or pronouns add variety?`}); }
+      if (repeatedStarters.length) notes.push({cat:"Sentence variety", msg:`Several sentences start the same way (${repeatedStarters.map(([st])=>`'${st}'`).join(", ")}). Would shuffling openings add rhythm?`});
+      if (punct.length) punct.forEach((p)=>notes.push({cat:"Punctuation", msg:p}));
+      if (wCount >= 80 && ttr < (cfg.ttrMin ?? 0.45)) notes.push({cat:"Style", msg:`Word variety seems limited (TTR ≈ ${(ttr*100).toFixed(0)}%). Where could you vary wording or remove repeats?`});
+      if (wCount >= 50) notes.push({cat:"Readability", msg:`Reading Ease ≈ ${fre.toFixed(0)}, FK Grade ≈ ${Math.max(0,fkg).toFixed(1)}. Does this match the audience level you want?`});
+      const prompts = [
+        "Choose one long sentence and try two shorter versions with different emphasis.",
+        "Find one passive construction and recast it to highlight the doer.",
+        "Replace one vague noun or '-tion' word with a concrete action.",
+        "Add one transition that guides the reader from idea A to idea B.",
+        "Vary the opening of two adjacent sentences (question, -ing phrase, short punchy line).",
+      ];
+      return { stats: { words: wCount, sentences: sCount, avgLen: Number(avgLen.toFixed(1)) }, fre: Number(fre.toFixed(0)), fkg: Number(Math.max(0,fkg).toFixed(1)), ttr: Number(ttr.toFixed(3)), notes, longSentences: longSents, passive, prompts, bounds: segs.map(({start,end})=>({start,end})) };
+    }
+
+    // ---------- UI wiring ----------
+    const textEl = document.getElementById('text');
+    const statsEl = document.getElementById('stats');
+    const notesEl = document.getElementById('notes');
+    const promptsEl = document.getElementById('prompts');
+    const rubricEl = document.getElementById('rubric');
+    const intensityEl = document.getElementById('intensity');
+    const levelEl = document.getElementById('level');
+    const catEls = {
+      'Grammar': document.getElementById('fGrammar'),
+      'Clarity': document.getElementById('fClarity'),
+      'Style': document.getElementById('fStyle'),
+      'Sentence variety': document.getElementById('fVariety'),
+      'Structure': document.getElementById('fStructure'),
+      'Punctuation': document.getElementById('fPunctuation'),
+      'Readability': document.getElementById('fReadability'),
+    };
+
+    // Hover highlight handlers
+    let prevSelection = null;
+    function highlightRange(start, end) {
+      if (typeof start !== 'number' || typeof end !== 'number') return;
+      if (document.activeElement !== textEl) textEl.focus({ preventScroll: false });
+      prevSelection = { start: textEl.selectionStart, end: textEl.selectionEnd, scrollTop: textEl.scrollTop };
+      try { textEl.setSelectionRange(start, end); } catch (e) {}
+    }
+    function clearHighlight() {
+      if (!prevSelection) return;
+      try { textEl.setSelectionRange(prevSelection.start, prevSelection.end); textEl.scrollTop = prevSelection.scrollTop; } catch (e) {}
+      prevSelection = null;
+    }
+    function attachSuggestionHoverHandlers(bounds) {
+      const items = notesEl.querySelectorAll('.suggestion-item');
+      items.forEach((el) => {
+        const start = Number(el.dataset.start);
+        const end = Number(el.dataset.end);
+        if (Number.isFinite(start) && Number.isFinite(end)) {
+          el.addEventListener('mouseenter', () => highlightRange(start, end));
+          el.addEventListener('mouseleave', clearHighlight);
+          el.title = 'Hover to highlight in the text';
+          el.style.cursor = 'pointer';
+        }
+      });
+    }
+
+    function getSelectedCats() {
+      const set = new Set();
+      Object.entries(catEls).forEach(([name, el]) => { if (el && el.checked) set.add(name); });
+      return set;
+    }
+    function cfgFromLevel() {
+      const lv = (levelEl?.value || 'B1');
+      if (lv === 'A2') return { longSentenceWords: 18, adverbBase: 3, nominalBase: 3, ttrMin: 0.40 };
+      if (lv === 'B2') return { longSentenceWords: 30, adverbBase: 5, nominalBase: 6, ttrMin: 0.50 };
+      return { longSentenceWords: 25, ttrMin: 0.45 };
+    }
+
+    function render() {
+      const text = textEl.value || "";
+      const level = parseInt(intensityEl.value, 10) || 3;
+      const cfg = cfgFromLevel();
+      const analysis = buildGuidedFeedback(text, cfg);
+      const maxNotes = Math.max(3, level * 3);
+
+      // Stats badges
+      const badges = [];
+      badges.push(`<span class="rounded-md border border-slate-300 px-2 py-1">Words: ${analysis.stats.words}</span>`);
+      badges.push(`<span class="rounded-md border border-slate-300 px-2 py-1">Sentences: ${analysis.stats.sentences}</span>`);
+      badges.push(`<span class="rounded-md border border-slate-300 px-2 py-1">Avg words/sentence: ${analysis.stats.avgLen}</span>`);
+      if (analysis.stats.words >= 50) {
+        badges.push(`<span class="rounded-md border border-slate-300 px-2 py-1">FRE: ${analysis.fre}</span>`);
+        badges.push(`<span class="rounded-md border border-slate-300 px-2 py-1">FK Grade: ${analysis.fkg}</span>`);
+      }
+      if (analysis.stats.words >= 30) {
+        badges.push(`<span class="rounded-md border border-slate-300 px-2 py-1">TTR: ${(analysis.ttr*100).toFixed(0)}%</span>`);
+      }
+      statsEl.innerHTML = badges.join(" ");
+
+      // Notes list (respect focus filters)
+      if (!text.trim()) {
+        notesEl.innerHTML = '<p class="text-slate-600">Start typing or paste to see gentle guidance appear here. Notes focus on patterns and possibilities, not corrections.</p>';
+      } else {
+        const selectedCats = getSelectedCats();
+        const pool = analysis.notes.filter((n) => selectedCats.size ? selectedCats.has(n.cat) : true);
+        const items = pool.slice(0, maxNotes).map((n) => (
+          `<li class="rounded-2xl border border-slate-200 bg-white p-3"><div class="mb-1 text-xs uppercase tracking-wide text-slate-500">${n.cat}</div><div>${n.msg}</div></li>`
+        ));
+        // Spots to experiment
+        const extras = [];
+        analysis.longSentences.slice(0,3).forEach((x)=>{
+          const b = analysis.bounds?.[x.i];
+          extras.push(`<li class=\"suggestion-item\" data-start=\"${b?.start ?? ''}\" data-end=\"${b?.end ?? ''}\">Sentence #${x.i+1} feels long (≈${x.len} words). Hover to highlight.</li>`)
+        });
+        analysis.passive.slice(0,3).forEach((p)=>{
+          const b = analysis.bounds?.[p.index];
+          extras.push(`<li class=\"suggestion-item\" data-start=\"${b?.start ?? ''}\" data-end=\"${b?.end ?? ''}\">Sentence #${p.index+1} might be passive. Hover to highlight.</li>`)
+        });
+        const extraBox = extras.length ? `<div class=\"rounded-2xl border border-amber-200 bg-amber-50 p-3 text-amber-900\"><div class=\"mb-1 text-xs font-semibold\">Spots to experiment with</div><ul class=\"list-disc pl-5 text-sm\">${extras.join('')}</ul></div>` : '';
+
+        notesEl.innerHTML = `<ul class=\"space-y-3\">${items.join('')}</ul>${extraBox}`;
+        attachSuggestionHoverHandlers(analysis.bounds);
+      }
+
+      // Prompts
+      promptsEl.innerHTML = analysis.prompts.map((p) => `<div class=\"rounded-2xl border border-slate-200 p-3 text-sm\">${p}</div>`).join("");
+    }
+
+    // Rubric (static)
+    const rubric = [
+      { title: "Grammar & usage", descriptors: ["Frequent errors obscure meaning.","Some errors; meaning mostly clear.","Minor errors; rarely distract.","Generally accurate; supports clarity.","Consistently accurate; enhances clarity."] },
+      { title: "Sentence variety", descriptors: ["Monotonous patterns.","Limited variation.","Some mix of lengths/types.","Good rhythm and flow.","Dynamic, purposeful variety."] },
+      { title: "Clarity & concision", descriptors: ["Often vague or wordy.","Sometimes vague/wordy.","Mostly clear with some padding.","Clear, purposeful, lean.","Precise and impactful."] },
+      { title: "Structure & cohesion", descriptors: ["Ideas feel scattered.","Some organization; weak links.","Clear structure with basic links.","Well-organized with helpful transitions.","Elegant flow; seamless guidance."] },
+    ];
+    rubricEl.innerHTML = rubric.map((r) => (
+      `<div class="rounded-2xl border border-slate-200 p-4"><div class="mb-2 text-sm font-medium">${r.title}</div><ol class="list-decimal pl-4 space-y-1 text-sm text-slate-600">${r.descriptors.map((d)=>`<li>${d}</li>`).join("")}</ol></div>`
+    )).join("");
+
+    // Events & behaviors
+    function scheduleRender() { requestAnimationFrame(render); }
+    textEl.addEventListener('input', scheduleRender);
+    textEl.addEventListener('paste', () => setTimeout(render, 0));
+    intensityEl.addEventListener('input', scheduleRender);
+    if (levelEl) levelEl.addEventListener('change', scheduleRender);
+    Object.values(catEls).forEach((el) => el && el.addEventListener('change', scheduleRender));
+
+    // Revision log (local-only)
+    const revisionsEl = document.getElementById('revisions');
+    const saveBtn = document.getElementById('saveRevision');
+    const exportBtn = document.getElementById('exportRevisions');
+    const STORAGE_KEY = 'writingCoachRevisions';
+
+    function loadRevisions(){ try { return JSON.parse(localStorage.getItem(STORAGE_KEY) || '[]'); } catch { return []; } }
+    function saveRevisions(list){ localStorage.setItem(STORAGE_KEY, JSON.stringify(list)); }
+    function escapeHTML(s){ return s.replace(/[&<>]/g, (c) => ({'&':'&amp;','<':'&lt;','>':'&gt;'}[c])); }
+    function renderRevisions(){
+      if (!revisionsEl) return;
+      const list = loadRevisions();
+      revisionsEl.innerHTML = list.map((r,i)=> `<li class=\"rounded-md border border-slate-200 p-2\"><div class=\"text-xs text-slate-500\">${new Date(r.time).toLocaleString()}</div><div class=\"mt-1\">${r.note ? `<em>${escapeHTML(r.note)}</em>` : ''}</div><details class=\"mt-1\"><summary class=\"text-xs cursor-pointer\">Show text</summary><pre class=\"whitespace-pre-wrap text-xs mt-1\">${escapeHTML(r.text)}</pre></details></li>`).join('');
+    }
+    if (saveBtn) saveBtn.addEventListener('click', () => {
+      const note = prompt('What did you change and why? (optional)') || '';
+      const entry = { time: Date.now(), text: textEl.value, note };
+      const list = loadRevisions(); list.unshift(entry); saveRevisions(list); renderRevisions();
+    });
+    if (exportBtn) exportBtn.addEventListener('click', () => {
+      const blob = new Blob([JSON.stringify(loadRevisions(), null, 2)], {type:'application/json'});
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a'); a.href = url; a.download = 'revisions.json'; a.click(); setTimeout(()=>URL.revokeObjectURL(url), 1000);
+    });
+
+    // initial
+    render();
+    renderRevisions();
+  </script>
+</body>
+</html>
